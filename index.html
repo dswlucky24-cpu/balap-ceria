@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Balap Ceria — Game Edukasi SD Kelas 1 & 2</title>
+<meta name="description" content="Game edukasi balap mobil untuk anak SD Kelas 1 dan 2. Belajar sambil bermain!" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<header class="topbar" id="topbar">
+  <button class="icon-btn" id="btn-back" aria-label="Kembali" title="Kembali">⬅️</button>
+  <div class="topbar-title" id="topbar-title">🏁 Balap Ceria</div>
+  <div class="topbar-actions">
+    <button class="icon-btn" id="btn-album" aria-label="Album Stiker" title="Album Stiker">🖼️<span class="badge" id="album-badge">0</span></button>
+    <button class="icon-btn" id="btn-mute" aria-label="Suara" title="Suara">🔊</button>
+  </div>
+</header>
+
+<main id="app-root">
+
+  <!-- LAYAR 0: SPLASH -->
+  <section class="screen screen-splash active" id="screen-splash">
+    <div class="splash-card">
+      <div class="splash-car">🚗</div>
+      <h1>Balap Ceria</h1>
+      <p>Game Edukasi Balap Mobil untuk SD Kelas 1 &amp; 2</p>
+      <button class="btn btn-primary btn-big" id="btn-start-splash">Mulai Main ▶️</button>
+    </div>
+  </section>
+
+  <!-- LAYAR 1: PILIH KELAS -->
+  <section class="screen screen-main-menu" id="screen-main-menu">
+    <h1 class="screen-title">Halo! Kamu kelas berapa? 🎒</h1>
+    <div class="grid grid-kelas" id="grid-kelas"></div>
+  </section>
+
+  <!-- LAYAR 2: PILIH MAPEL -->
+  <section class="screen screen-mapel-menu" id="screen-mapel-menu">
+    <h1 class="screen-title">Mau belajar apa hari ini? 📚</h1>
+    <div class="grid grid-mapel" id="grid-mapel"></div>
+  </section>
+
+  <!-- LAYAR 3: MODE & LEVEL -->
+  <section class="screen screen-mode-level" id="screen-mode-level">
+    <h1 class="screen-title" id="mode-level-title">Pilih Mode &amp; Level 🏁</h1>
+    <div class="mode-toggle" id="mode-toggle"></div>
+    <div class="track-wrap">
+      <div class="grid grid-level" id="grid-level"></div>
+    </div>
+    <button class="btn btn-primary btn-big" id="btn-play-level" disabled>Balap! 🚦</button>
+  </section>
+
+  <!-- LAYAR 4: GAMEPLAY -->
+  <section class="screen screen-game" id="screen-game">
+    <div class="game-hud">
+      <div class="hud-left">
+        <div class="lives" id="hud-lives">❤️❤️❤️</div>
+      </div>
+      <div class="hud-center">
+        <div class="progress-track">
+          <div class="progress-fill" id="hud-progress-fill"></div>
+          <div class="progress-flag">🏁</div>
+        </div>
+      </div>
+      <div class="hud-right">
+        <div class="score-chip">⭐ <span id="hud-score">0</span></div>
+      </div>
+    </div>
+
+    <div class="question-banner" id="question-banner">
+      <button class="speaker-btn" id="btn-replay-audio" aria-label="Dengarkan soal lagi" title="Dengarkan soal lagi">🔊</button>
+      <div class="question-text" id="question-text">Bersiap-siap...</div>
+    </div>
+
+    <div class="canvas-wrap">
+      <canvas id="game-canvas"></canvas>
+    </div>
+
+    <div class="touch-controls" id="touch-controls">
+      <button class="lane-btn" data-lane="0" aria-label="Jalur 1">1️⃣</button>
+      <button class="lane-btn" data-lane="1" aria-label="Jalur 2">2️⃣</button>
+      <button class="lane-btn" data-lane="2" aria-label="Jalur 3">3️⃣</button>
+      <button class="lane-btn" data-lane="3" aria-label="Jalur 4">4️⃣</button>
+    </div>
+  </section>
+
+  <!-- LAYAR ALBUM -->
+  <section class="screen screen-album" id="screen-album">
+    <h1 class="screen-title">Album Stiker Koleksiku 🌟</h1>
+    <p class="album-sub">Selesaikan level untuk mengumpulkan stiker lucu!</p>
+    <div class="grid grid-album" id="grid-album"></div>
+  </section>
+
+</main>
+
+<!-- MODAL FINISH -->
+<div class="modal-overlay" id="modal-finish">
+  <div class="modal-card modal-finish-card">
+    <div class="modal-emoji bounce">🏆</div>
+    <h2>Horeee, Kamu Sampai Finish!</h2>
+    <p id="finish-score-text">Jawaban benar: 0 / 15</p>
+    <div class="sticker-reveal" id="sticker-reveal">
+      <div class="sticker-circle" id="sticker-emoji">🍎</div>
+      <div class="sticker-name" id="sticker-name">Apel</div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" id="btn-finish-menu">Menu Level</button>
+      <button class="btn btn-primary" id="btn-finish-next">Level Berikutnya ▶️</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL GAME OVER -->
+<div class="modal-overlay" id="modal-gameover">
+  <div class="modal-card modal-gameover-card">
+    <div class="modal-emoji shake">💥</div>
+    <h2>Nyawa Habis!</h2>
+    <p>Yuk coba lagi, kamu pasti bisa! Tonton iklan singkat untuk tambah nyawa dan lanjut.</p>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" id="btn-gameover-restart">Ulangi Level</button>
+      <button class="btn btn-primary" id="btn-gameover-continue">+2 Nyawa &amp; Lanjut 🎬</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL BONUS -->
+<div class="modal-overlay" id="modal-bonus">
+  <div class="modal-card modal-bonus-card">
+    <div class="modal-emoji">🎁</div>
+    <h2>Soal Bonus!</h2>
+    <div class="question-text" id="bonus-question-text">-</div>
+    <div class="modal-actions modal-actions-column" id="bonus-answers"></div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="sound.js"></script>
+<script src="questions.js"></script>
+<script src="storage.js"></script>
+<script src="gameEngine.js"></script>
+<script src="admob.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
