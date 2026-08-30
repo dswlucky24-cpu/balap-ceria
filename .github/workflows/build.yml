@@ -11,32 +11,20 @@ jobs:
 
     steps:
 
-      # ==========================================
-      # 1. CHECKOUT
-      # ==========================================
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      # ==========================================
-      # 2. NODE.JS
-      # ==========================================
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      # ==========================================
-      # 3. JAVA 17
-      # ==========================================
       - name: Setup Java JDK
         uses: actions/setup-java@v4
         with:
           distribution: zulu
           java-version: '17'
 
-      # ==========================================
-      # 4. PREPARE WWW
-      # ==========================================
       - name: Prepare Web Assets Folder
         run: |
           rm -rf www
@@ -51,9 +39,6 @@ jobs:
             cp -r assets www/
           fi
 
-      # ==========================================
-      # 5. CAPACITOR CONFIG
-      # ==========================================
       - name: Create Capacitor Config
         run: |
           cat > capacitor.config.json <<'EOF'
@@ -67,30 +52,18 @@ jobs:
           }
           EOF
 
-      # ==========================================
-      # 6. INSTALL CAPACITOR
-      # ==========================================
       - name: Install Capacitor
         run: |
           npm install @capacitor/core@5 @capacitor/cli@5 @capacitor/android@5
 
-      # ==========================================
-      # 7. ADD ANDROID
-      # ==========================================
       - name: Add Android Platform
         run: |
           npx cap add android
 
-      # ==========================================
-      # 8. SYNC
-      # ==========================================
       - name: Sync Capacitor
         run: |
           npx cap sync android
 
-      # ==========================================
-      # 9. CHECK SECRETS
-      # ==========================================
       - name: Check Signing Secrets
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -98,31 +71,28 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
+          test -n "$KEYSTORE_BASE64" || {
             echo "ERROR: KEYSTORE_BASE64 belum tersedia"
             exit 1
-          fi
+          }
 
-          if [ -z "$KEYSTORE_PASSWORD" ]; then
+          test -n "$KEYSTORE_PASSWORD" || {
             echo "ERROR: KEYSTORE_PASSWORD belum tersedia"
             exit 1
-          fi
+          }
 
-          if [ -z "$KEY_ALIAS" ]; then
+          test -n "$KEY_ALIAS" || {
             echo "ERROR: KEY_ALIAS belum tersedia"
             exit 1
-          fi
+          }
 
-          if [ -z "$KEY_PASSWORD" ]; then
+          test -n "$KEY_PASSWORD" || {
             echo "ERROR: KEY_PASSWORD belum tersedia"
             exit 1
-          fi
+          }
 
           echo "Semua signing secret tersedia."
 
-      # ==========================================
-      # 10. DECODE KEYSTORE
-      # ==========================================
       - name: Decode Release Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -133,9 +103,6 @@ jobs:
 
           echo "Keystore berhasil disiapkan."
 
-      # ==========================================
-      # 11. CREATE SIGNING PROPERTIES
-      # ==========================================
       - name: Create Signing Properties
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -149,31 +116,35 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOF
 
-      # ==========================================
-      # 12. CONFIGURE GRADLE SIGNING
-      # ==========================================
-      - name: Configure Release Signing
+      - name: Configure Android Signing
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
           path = Path("android/app/build.gradle")
           text = path.read_text()
 
-          signing_loader = '''
+          # Tambahkan loader keystore di bagian paling atas
+          loader = """
           def keystorePropertiesFile = rootProject.file("keystore.properties")
           def keystoreProperties = new Properties()
 
           if (keystorePropertiesFile.exists()) {
               keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
           }
-          '''
+          """
 
-          if "def keystorePropertiesFile" not in text:
-              text = signing_loader + "\n" + text
+          if "keystorePropertiesFile" not in text:
+              text = loader + "\n" + text
 
-          signing_config = '''
+          # Cari blok android
+          android_pos = text.find("android {")
+
+          if android_pos == -1:
+              raise SystemExit("ERROR: blok android tidak ditemukan.")
+
+          # Tambahkan signingConfigs tepat setelah android {
+          signing = """
               signingConfigs {
                   release {
                       storeFile file(keystoreProperties['storeFile'])
@@ -182,43 +153,78 @@ jobs:
                       keyPassword keystoreProperties['keyPassword']
                   }
               }
-          '''
+
+          """
+
+          insert_pos = android_pos + len("android {")
 
           if "signingConfigs {" not in text:
-              text = text.replace(
-                  "android {",
-                  "android {\n" + signing_config,
-                  1
-              )
+              text = text[:insert_pos] + "\n" + signing + text[insert_pos:]
 
-          release_config = '''
-              release {
-                  minifyEnabled false
-                  signingConfig signingConfigs.release
-                  proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+          # Cari buildTypes
+          buildtypes_pos = text.find("buildTypes {")
+
+          if buildtypes_pos == -1:
+              # Kalau buildTypes tidak ada, buat sendiri sebelum penutup android
+              depth = 0
+              end_pos = None
+
+              for i in range(android_pos, len(text)):
+                  if text[i] == "{":
+                      depth += 1
+                  elif text[i] == "}":
+                      depth -= 1
+                      if depth == 0:
+                          end_pos = i
+                          break
+
+              if end_pos is None:
+                  raise SystemExit("ERROR: struktur android tidak valid.")
+
+              buildtypes = """
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
               }
-          '''
 
-          pattern = r"release\s*\{\s*minifyEnabled\s+false.*?proguardFiles\s+getDefaultProguardFile\('proguard-android-optimize\.txt'\),\s*'proguard-rules\.pro'\s*\}"
+              """
 
-          if re.search(pattern, text, flags=re.S):
-              text = re.sub(
-                  pattern,
-                  release_config.strip(),
-                  text,
-                  count=1,
-                  flags=re.S
-              )
-          elif "signingConfig signingConfigs.release" not in text:
-              raise SystemExit("ERROR: release buildType tidak ditemukan.")
+              text = text[:end_pos] + buildtypes + text[end_pos:]
+
+          else:
+              # Cari release di dalam buildTypes
+              release_pos = text.find("release {", buildtypes_pos)
+
+              if release_pos == -1:
+                  insert_pos = buildtypes_pos + len("buildTypes {")
+                  text = (
+                      text[:insert_pos]
+                      + """
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              """
+                      + text[insert_pos:]
+                  )
+              else:
+                  # Tambahkan signingConfig ke release yang sudah ada
+                  release_end = text.find("}", release_pos)
+
+                  if release_end == -1:
+                      raise SystemExit("ERROR: blok release tidak valid.")
+
+                  if "signingConfig signingConfigs.release" not in text[release_pos:release_end]:
+                      text = (
+                          text[:release_end]
+                          + "\n        signingConfig signingConfigs.release\n"
+                          + text[release_end:]
+                      )
 
           path.write_text(text)
-          print("Release signing berhasil dikonfigurasi.")
+          print("Konfigurasi signing berhasil.")
           PY
 
-      # ==========================================
-      # 13. BUILD RELEASE
-      # ==========================================
       - name: Build Release APK
         run: |
           cd android
@@ -226,29 +232,17 @@ jobs:
           ./gradlew clean
           ./gradlew assembleRelease
 
-      # ==========================================
-      # 14. CHECK APK
-      # ==========================================
       - name: Check APK
         run: |
-          if [ ! -f android/app/build/outputs/apk/release/app-release.apk ]; then
-            echo "ERROR: APK release tidak ditemukan."
-            exit 1
-          fi
+          test -f android/app/build/outputs/apk/release/app-release.apk
 
           echo "APK release berhasil dibuat."
 
-      # ==========================================
-      # 15. RENAME
-      # ==========================================
       - name: Rename APK
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk \
              BalapCeria-release.apk
 
-      # ==========================================
-      # 16. UPLOAD
-      # ==========================================
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
