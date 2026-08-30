@@ -24,13 +24,19 @@ jobs:
           distribution: 'zulu'
           java-version: '21'
 
+      - name: Prepare Web Assets Folder
+        run: |
+          mkdir -p www
+          find . -maxdepth 1 -type f ! -name 'package*.json' -exec cp {} www/ \;
+          if [ -d "assets" ]; then cp -r assets www/; fi
+
       - name: Create Capacitor Config
         run: |
-          echo '{"appId":"com.balapceria.game","appName":"Balap Ceria","webDir":".","server":{"androidScheme":"https"}}' > capacitor.config.json
+          echo '{"appId":"com.balapceria.game","appName":"Balap Ceria","webDir":"www","server":{"androidScheme":"https"}}' > capacitor.config.json
 
       - name: Install & Build Capacitor Android
         run: |
-          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npm install @capacitor/core@5 @capacitor/cli@5 @capacitor/android@5
           npx cap add android
           npx cap sync android
 
