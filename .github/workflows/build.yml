@@ -24,19 +24,11 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: Install Dependencies & Capacitor
+      - name: Install Dependencies
         run: |
           npm install
-          npm install -g @capacitor/assets
           npx cap init "Balap Ceria" "com.balapceria.game" --web-dir .
           npx cap add android
-
-      - name: Generate App Icons
-        run: |
-          npx @capacitor/assets generate --android
-
-      - name: Sync Capacitor
-        run: |
           npx cap sync android
 
       - name: Build APK with Gradle
