@@ -1,3 +1,4 @@
+```yaml
 name: Build Android APK
 
 on:
@@ -11,20 +12,32 @@ jobs:
 
     steps:
 
+      # ==========================================
+      # CHECKOUT SOURCE CODE
+      # ==========================================
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
+      # ==========================================
+      # SETUP NODE.JS
+      # ==========================================
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
 
+      # ==========================================
+      # SETUP JAVA JDK
+      # ==========================================
       - name: Setup Java JDK
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: zulu
           java-version: '17'
 
+      # ==========================================
+      # PREPARE WEB ASSETS
+      # ==========================================
       - name: Prepare Web Assets Folder
         run: |
           rm -rf www
@@ -39,6 +52,9 @@ jobs:
             cp -r assets www/
           fi
 
+      # ==========================================
+      # CREATE CAPACITOR CONFIG
+      # ==========================================
       - name: Create Capacitor Config
         run: |
           cat > capacitor.config.json <<'EOF'
@@ -52,18 +68,30 @@ jobs:
           }
           EOF
 
+      # ==========================================
+      # INSTALL CAPACITOR
+      # ==========================================
       - name: Install Capacitor
         run: |
           npm install @capacitor/core@5 @capacitor/cli@5 @capacitor/android@5
 
+      # ==========================================
+      # ADD ANDROID PLATFORM
+      # ==========================================
       - name: Add Android Platform
         run: |
           npx cap add android
 
+      # ==========================================
+      # SYNC CAPACITOR
+      # ==========================================
       - name: Sync Capacitor
         run: |
           npx cap sync android
 
+      # ==========================================
+      # CHECK SIGNING SECRETS
+      # ==========================================
       - name: Check Signing Secrets
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -93,6 +121,9 @@ jobs:
 
           echo "Semua signing secret tersedia."
 
+      # ==========================================
+      # DECODE RELEASE KEYSTORE
+      # ==========================================
       - name: Decode Release Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -103,6 +134,9 @@ jobs:
 
           echo "Keystore berhasil disiapkan."
 
+      # ==========================================
+      # CREATE SIGNING PROPERTIES
+      # ==========================================
       - name: Create Signing Properties
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -116,6 +150,9 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOF
 
+      # ==========================================
+      # CONFIGURE ANDROID SIGNING
+      # ==========================================
       - name: Configure Android Signing
         run: |
           python3 - <<'PY'
@@ -139,7 +176,9 @@ jobs:
           android_pos = text.find("android {")
 
           if android_pos == -1:
-              raise SystemExit("ERROR: blok android tidak ditemukan.")
+              raise SystemExit(
+                  "ERROR: blok android tidak ditemukan."
+              )
 
           signing = """
               signingConfigs {
@@ -155,7 +194,12 @@ jobs:
 
           if "signingConfigs {" not in text:
               insert_pos = android_pos + len("android {")
-              text = text[:insert_pos] + "\n" + signing + text[insert_pos:]
+              text = (
+                  text[:insert_pos]
+                  + "\n"
+                  + signing
+                  + text[insert_pos:]
+              )
 
           buildtypes_pos = text.find("buildTypes {")
 
@@ -168,12 +212,15 @@ jobs:
                       depth += 1
                   elif text[i] == "}":
                       depth -= 1
+
                       if depth == 0:
                           end_pos = i
                           break
 
               if end_pos is None:
-                  raise SystemExit("ERROR: struktur android tidak valid.")
+                  raise SystemExit(
+                      "ERROR: struktur android tidak valid."
+                  )
 
               buildtypes = """
               buildTypes {
@@ -184,13 +231,24 @@ jobs:
 
               """
 
-              text = text[:end_pos] + buildtypes + text[end_pos:]
+              text = (
+                  text[:end_pos]
+                  + buildtypes
+                  + text[end_pos:]
+              )
 
           else:
-              release_pos = text.find("release {", buildtypes_pos)
+              release_pos = text.find(
+                  "release {",
+                  buildtypes_pos
+              )
 
               if release_pos == -1:
-                  insert_pos = buildtypes_pos + len("buildTypes {")
+                  insert_pos = (
+                      buildtypes_pos
+                      + len("buildTypes {")
+                  )
+
                   text = (
                       text[:insert_pos]
                       + """
@@ -200,23 +258,42 @@ jobs:
               """
                       + text[insert_pos:]
                   )
+
               else:
-                  release_end = text.find("}", release_pos)
+                  release_end = text.find(
+                      "}",
+                      release_pos
+                  )
 
                   if release_end == -1:
-                      raise SystemExit("ERROR: blok release tidak valid.")
+                      raise SystemExit(
+                          "ERROR: blok release tidak valid."
+                      )
 
-                  if "signingConfig signingConfigs.release" not in text[release_pos:release_end]:
+                  if (
+                      "signingConfig signingConfigs.release"
+                      not in text[
+                          release_pos:release_end
+                      ]
+                  ):
                       text = (
                           text[:release_end]
-                          + "\n        signingConfig signingConfigs.release\n"
+                          + """
+                  signingConfig signingConfigs.release
+                  """
                           + text[release_end:]
                       )
 
           path.write_text(text)
-          print("Konfigurasi signing berhasil.")
+
+          print(
+              "Konfigurasi signing berhasil."
+          )
           PY
 
+      # ==========================================
+      # BUILD RELEASE APK
+      # ==========================================
       - name: Build Release APK
         run: |
           cd android
@@ -224,18 +301,30 @@ jobs:
           ./gradlew clean
           ./gradlew assembleRelease
 
+      # ==========================================
+      # CHECK APK
+      # ==========================================
       - name: Check APK
         run: |
           test -f android/app/build/outputs/apk/release/app-release.apk
+
           echo "APK release berhasil dibuat."
 
+      # ==========================================
+      # RENAME APK
+      # ==========================================
       - name: Rename APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk \
-             BalapCeria-release.apk
+          cp \
+            android/app/build/outputs/apk/release/app-release.apk \
+            BalapCeria-release.apk
 
+      # ==========================================
+      # UPLOAD APK
+      # ==========================================
       - name: Upload Release APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: BalapCeria-Release
           path: BalapCeria-release.apk
+```
