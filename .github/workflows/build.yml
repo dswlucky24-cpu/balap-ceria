@@ -16,7 +16,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 18
+          node-version: 20
 
       - name: Setup Java JDK
         uses: actions/setup-java@v4
@@ -24,10 +24,13 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: Install Dependencies
+      - name: Create Capacitor Config
         run: |
-          npm install
-          npx cap init "Balap Ceria" "com.balapceria.game" --web-dir .
+          echo '{"appId":"com.balapceria.game","appName":"Balap Ceria","webDir":".","server":{"androidScheme":"https"}}' > capacitor.config.json
+
+      - name: Install & Build Capacitor Android
+        run: |
+          npm install @capacitor/core @capacitor/cli @capacitor/android
           npx cap add android
           npx cap sync android
 
