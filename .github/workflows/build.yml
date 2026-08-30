@@ -30,7 +30,7 @@ jobs:
 
       - name: Install & Build Capacitor Android
         run: |
-          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npm install @capacitor/core@5 @capacitor/cli@5 @capacitor/android@5
           npx cap add android
           npx cap sync android
 
