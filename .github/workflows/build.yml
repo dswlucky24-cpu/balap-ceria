@@ -27,20 +27,51 @@ jobs:
       - name: Prepare Web Assets Folder
         run: |
           mkdir -p www
-          find . -maxdepth 1 -type f ! -name 'package*.json' -exec cp {} www/ \;
-          if [ -d "assets" ]; then cp -r assets www/; fi
+          find . -maxdepth 1 -type f \
+            ! -name 'package*.json' \
+            ! -name 'icon.png' \
+            -exec cp {} www/ \;
+
+          if [ -d "assets" ]; then
+            cp -r assets www/
+          fi
 
       - name: Create Capacitor Config
         run: |
-          echo '{"appId":"com.balapceria.game","appName":"Balap Ceria","webDir":"www","server":{"androidScheme":"https"}}' > capacitor.config.json
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.balapceria.game",
+            "appName": "Balap Ceria",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          EOF
 
-      - name: Install & Sync Capacitor Android
+      - name: Install Capacitor
         run: |
           npm install @capacitor/core@5 @capacitor/cli@5 @capacitor/android@5
+          npm install @capacitor/assets
+
+      - name: Add Android Platform
+        run: |
           npx cap add android
+
+      - name: Prepare App Icon
+        run: |
+          mkdir -p assets
+          cp icon.png assets/icon.png
+
+      - name: Generate Android Icons
+        run: |
+          npx capacitor-assets generate --android
+
+      - name: Sync Capacitor
+        run: |
           npx cap sync android
 
-      - name: Build APK with Gradle
+      - name: Build APK
         run: |
           cd android
           chmod +x gradlew
