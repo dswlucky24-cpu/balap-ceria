@@ -110,7 +110,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           cat > android/keystore.properties <<EOF
-          storeFile=balap-ceria-release.jks
+          storeFile=../balap-ceria-release.jks
           storePassword=$KEYSTORE_PASSWORD
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
@@ -124,7 +124,6 @@ jobs:
           path = Path("android/app/build.gradle")
           text = path.read_text()
 
-          # Tambahkan loader keystore di bagian paling atas
           loader = """
           def keystorePropertiesFile = rootProject.file("keystore.properties")
           def keystoreProperties = new Properties()
@@ -134,16 +133,14 @@ jobs:
           }
           """
 
-          if "keystorePropertiesFile" not in text:
+          if "def keystorePropertiesFile" not in text:
               text = loader + "\n" + text
 
-          # Cari blok android
           android_pos = text.find("android {")
 
           if android_pos == -1:
               raise SystemExit("ERROR: blok android tidak ditemukan.")
 
-          # Tambahkan signingConfigs tepat setelah android {
           signing = """
               signingConfigs {
                   release {
@@ -156,16 +153,13 @@ jobs:
 
           """
 
-          insert_pos = android_pos + len("android {")
-
           if "signingConfigs {" not in text:
+              insert_pos = android_pos + len("android {")
               text = text[:insert_pos] + "\n" + signing + text[insert_pos:]
 
-          # Cari buildTypes
           buildtypes_pos = text.find("buildTypes {")
 
           if buildtypes_pos == -1:
-              # Kalau buildTypes tidak ada, buat sendiri sebelum penutup android
               depth = 0
               end_pos = None
 
@@ -193,7 +187,6 @@ jobs:
               text = text[:end_pos] + buildtypes + text[end_pos:]
 
           else:
-              # Cari release di dalam buildTypes
               release_pos = text.find("release {", buildtypes_pos)
 
               if release_pos == -1:
@@ -208,7 +201,6 @@ jobs:
                       + text[insert_pos:]
                   )
               else:
-                  # Tambahkan signingConfig ke release yang sudah ada
                   release_end = text.find("}", release_pos)
 
                   if release_end == -1:
@@ -235,7 +227,6 @@ jobs:
       - name: Check APK
         run: |
           test -f android/app/build/outputs/apk/release/app-release.apk
-
           echo "APK release berhasil dibuat."
 
       - name: Rename APK
