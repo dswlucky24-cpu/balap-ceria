@@ -12,7 +12,7 @@ jobs:
     steps:
 
       # ==========================================
-      # 1. AMBIL SOURCE CODE
+      # 1. CHECKOUT
       # ==========================================
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -24,10 +24,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       # ==========================================
-      # 3. JAVA JDK 17
+      # 3. JAVA 17
       # ==========================================
       - name: Setup Java JDK
         uses: actions/setup-java@v4
@@ -36,10 +35,11 @@ jobs:
           java-version: '17'
 
       # ==========================================
-      # 4. SIAPKAN FOLDER WWW
+      # 4. PREPARE WWW
       # ==========================================
       - name: Prepare Web Assets Folder
         run: |
+          rm -rf www
           mkdir -p www
 
           find . -maxdepth 1 -type f \
@@ -75,21 +75,21 @@ jobs:
           npm install @capacitor/core@5 @capacitor/cli@5 @capacitor/android@5
 
       # ==========================================
-      # 7. BUAT PLATFORM ANDROID
+      # 7. ADD ANDROID
       # ==========================================
       - name: Add Android Platform
         run: |
           npx cap add android
 
       # ==========================================
-      # 8. SYNC PROJECT
+      # 8. SYNC
       # ==========================================
       - name: Sync Capacitor
         run: |
           npx cap sync android
 
       # ==========================================
-      # 9. CEK SECRET
+      # 9. CHECK SECRETS
       # ==========================================
       - name: Check Signing Secrets
         env:
@@ -99,22 +99,22 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "ERROR: KEYSTORE_BASE64 belum dibuat"
+            echo "ERROR: KEYSTORE_BASE64 belum tersedia"
             exit 1
           fi
 
           if [ -z "$KEYSTORE_PASSWORD" ]; then
-            echo "ERROR: KEYSTORE_PASSWORD belum dibuat"
+            echo "ERROR: KEYSTORE_PASSWORD belum tersedia"
             exit 1
           fi
 
           if [ -z "$KEY_ALIAS" ]; then
-            echo "ERROR: KEY_ALIAS belum dibuat"
+            echo "ERROR: KEY_ALIAS belum tersedia"
             exit 1
           fi
 
           if [ -z "$KEY_PASSWORD" ]; then
-            echo "ERROR: KEY_PASSWORD belum dibuat"
+            echo "ERROR: KEY_PASSWORD belum tersedia"
             exit 1
           fi
 
@@ -129,15 +129,12 @@ jobs:
         run: |
           echo "$KEYSTORE_BASE64" | base64 --decode > android/balap-ceria-release.jks
 
-          if [ ! -s android/balap-ceria-release.jks ]; then
-            echo "ERROR: Keystore gagal dibuat."
-            exit 1
-          fi
+          test -s android/balap-ceria-release.jks
 
           echo "Keystore berhasil disiapkan."
 
       # ==========================================
-      # 11. BUAT KEYSTORE PROPERTIES
+      # 11. CREATE SIGNING PROPERTIES
       # ==========================================
       - name: Create Signing Properties
         env:
@@ -153,17 +150,18 @@ jobs:
           EOF
 
       # ==========================================
-      # 12. KONFIGURASI SIGNING GRADLE
+      # 12. CONFIGURE GRADLE SIGNING
       # ==========================================
       - name: Configure Release Signing
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           path = Path("android/app/build.gradle")
           text = path.read_text()
 
-          signing_code = r'''
+          signing_loader = '''
           def keystorePropertiesFile = rootProject.file("keystore.properties")
           def keystoreProperties = new Properties()
 
@@ -172,55 +170,54 @@ jobs:
           }
           '''
 
-          if "keystorePropertiesFile" not in text:
-              text = signing_code + "\n" + text
+          if "def keystorePropertiesFile" not in text:
+              text = signing_loader + "\n" + text
+
+          signing_config = '''
+              signingConfigs {
+                  release {
+                      storeFile file(keystoreProperties['storeFile'])
+                      storePassword keystoreProperties['storePassword']
+                      keyAlias keystoreProperties['keyAlias']
+                      keyPassword keystoreProperties['keyPassword']
+                  }
+              }
+          '''
 
           if "signingConfigs {" not in text:
               text = text.replace(
                   "android {",
-                  """android {
-
-              signingConfigs {
-                  release {
-                      if (keystorePropertiesFile.exists()) {
-                          storeFile file(keystoreProperties['storeFile'])
-                          storePassword keystoreProperties['storePassword']
-                          keyAlias keystoreProperties['keyAlias']
-                          keyPassword keystoreProperties['keyPassword']
-                      }
-                  }
-              }
-          """
+                  "android {\n" + signing_config,
+                  1
               )
 
-          old_release = """release {
-              minifyEnabled false
-              proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-          }"""
+          release_config = '''
+              release {
+                  minifyEnabled false
+                  signingConfig signingConfigs.release
+                  proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+              }
+          '''
 
-          new_release = """release {
-              minifyEnabled false
-              signingConfig signingConfigs.release
-              proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-          }"""
+          pattern = r"release\s*\{\s*minifyEnabled\s+false.*?proguardFiles\s+getDefaultProguardFile\('proguard-android-optimize\.txt'\),\s*'proguard-rules\.pro'\s*\}"
 
-          if old_release in text:
-              text = text.replace(old_release, new_release)
-
+          if re.search(pattern, text, flags=re.S):
+              text = re.sub(
+                  pattern,
+                  release_config.strip(),
+                  text,
+                  count=1,
+                  flags=re.S
+              )
           elif "signingConfig signingConfigs.release" not in text:
-              marker = "buildTypes {"
-              if marker in text:
-                  text = text.replace(
-                      marker,
-                      """buildTypes {
-          """
-                  )
+              raise SystemExit("ERROR: release buildType tidak ditemukan.")
 
           path.write_text(text)
+          print("Release signing berhasil dikonfigurasi.")
           PY
 
       # ==========================================
-      # 13. BUILD RELEASE APK
+      # 13. BUILD RELEASE
       # ==========================================
       - name: Build Release APK
         run: |
@@ -230,7 +227,7 @@ jobs:
           ./gradlew assembleRelease
 
       # ==========================================
-      # 14. CEK APK
+      # 14. CHECK APK
       # ==========================================
       - name: Check APK
         run: |
@@ -242,7 +239,7 @@ jobs:
           echo "APK release berhasil dibuat."
 
       # ==========================================
-      # 15. RENAME APK
+      # 15. RENAME
       # ==========================================
       - name: Rename APK
         run: |
@@ -250,7 +247,7 @@ jobs:
              BalapCeria-release.apk
 
       # ==========================================
-      # 16. UPLOAD APK
+      # 16. UPLOAD
       # ==========================================
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
