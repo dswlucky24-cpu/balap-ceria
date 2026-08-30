@@ -10,23 +10,38 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+
+      # ==========================================
+      # 1. AMBIL SOURCE CODE
+      # ==========================================
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      # ==========================================
+      # 2. NODE.JS
+      # ==========================================
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+          cache: npm
 
+      # ==========================================
+      # 3. JAVA JDK 17
+      # ==========================================
       - name: Setup Java JDK
         uses: actions/setup-java@v4
         with:
           distribution: zulu
-          java-version: 17
+          java-version: '17'
 
-      - name: Prepare Web Assets
+      # ==========================================
+      # 4. SIAPKAN FOLDER WWW
+      # ==========================================
+      - name: Prepare Web Assets Folder
         run: |
           mkdir -p www
+
           find . -maxdepth 1 -type f \
             ! -name 'package*.json' \
             ! -name 'icon.png' \
@@ -36,6 +51,9 @@ jobs:
             cp -r assets www/
           fi
 
+      # ==========================================
+      # 5. CAPACITOR CONFIG
+      # ==========================================
       - name: Create Capacitor Config
         run: |
           cat > capacitor.config.json <<'EOF'
@@ -49,52 +67,103 @@ jobs:
           }
           EOF
 
+      # ==========================================
+      # 6. INSTALL CAPACITOR
+      # ==========================================
       - name: Install Capacitor
         run: |
           npm install @capacitor/core@5 @capacitor/cli@5 @capacitor/android@5
-          npm install @capacitor/assets
 
+      # ==========================================
+      # 7. BUAT PLATFORM ANDROID
+      # ==========================================
       - name: Add Android Platform
         run: |
           npx cap add android
 
-      - name: Prepare App Icon
-        run: |
-          mkdir -p assets
-          cp icon.png assets/icon.png
-
-      - name: Generate Android Icons
-        run: |
-          npx capacitor-assets generate --android
-
+      # ==========================================
+      # 8. SYNC PROJECT
+      # ==========================================
       - name: Sync Capacitor
         run: |
           npx cap sync android
 
+      # ==========================================
+      # 9. CEK SECRET
+      # ==========================================
+      - name: Check Signing Secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "ERROR: KEYSTORE_BASE64 belum dibuat"
+            exit 1
+          fi
+
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "ERROR: KEYSTORE_PASSWORD belum dibuat"
+            exit 1
+          fi
+
+          if [ -z "$KEY_ALIAS" ]; then
+            echo "ERROR: KEY_ALIAS belum dibuat"
+            exit 1
+          fi
+
+          if [ -z "$KEY_PASSWORD" ]; then
+            echo "ERROR: KEY_PASSWORD belum dibuat"
+            exit 1
+          fi
+
+          echo "Semua signing secret tersedia."
+
+      # ==========================================
+      # 10. DECODE KEYSTORE
+      # ==========================================
       - name: Decode Release Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 --decode > android/balap-ceria-release.jks
 
+          if [ ! -s android/balap-ceria-release.jks ]; then
+            echo "ERROR: Keystore gagal dibuat."
+            exit 1
+          fi
+
+          echo "Keystore berhasil disiapkan."
+
+      # ==========================================
+      # 11. BUAT KEYSTORE PROPERTIES
+      # ==========================================
       - name: Create Signing Properties
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           cat > android/keystore.properties <<EOF
           storeFile=balap-ceria-release.jks
-          storePassword=${{ secrets.KEYSTORE_PASSWORD }}
-          keyAlias=${{ secrets.KEY_ALIAS }}
-          keyPassword=${{ secrets.KEY_PASSWORD }}
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
           EOF
 
+      # ==========================================
+      # 12. KONFIGURASI SIGNING GRADLE
+      # ==========================================
       - name: Configure Release Signing
         run: |
           python3 - <<'PY'
           from pathlib import Path
 
-          p = Path("android/app/build.gradle")
-          s = p.read_text()
+          path = Path("android/app/build.gradle")
+          text = path.read_text()
 
-          signing = '''
+          signing_code = r'''
           def keystorePropertiesFile = rootProject.file("keystore.properties")
           def keystoreProperties = new Properties()
 
@@ -103,11 +172,14 @@ jobs:
           }
           '''
 
-          s = signing + "\n" + s
+          if "keystorePropertiesFile" not in text:
+              text = signing_code + "\n" + text
 
-          s = s.replace(
-              "android {",
-              """android {
+          if "signingConfigs {" not in text:
+              text = text.replace(
+                  "android {",
+                  """android {
+
               signingConfigs {
                   release {
                       if (keystorePropertiesFile.exists()) {
@@ -118,32 +190,68 @@ jobs:
                       }
                   }
               }
-              """
-          )
+          """
+              )
 
-          s = s.replace(
-              "buildTypes {",
-              """buildTypes {
-                  release {
-                      signingConfig signingConfigs.release
-                  }
-              """
-          )
+          old_release = """release {
+              minifyEnabled false
+              proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+          }"""
 
-          p.write_text(s)
+          new_release = """release {
+              minifyEnabled false
+              signingConfig signingConfigs.release
+              proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+          }"""
+
+          if old_release in text:
+              text = text.replace(old_release, new_release)
+
+          elif "signingConfig signingConfigs.release" not in text:
+              marker = "buildTypes {"
+              if marker in text:
+                  text = text.replace(
+                      marker,
+                      """buildTypes {
+          """
+                  )
+
+          path.write_text(text)
           PY
 
-      - name: Build Signed Release APK
+      # ==========================================
+      # 13. BUILD RELEASE APK
+      # ==========================================
+      - name: Build Release APK
         run: |
           cd android
           chmod +x gradlew
+          ./gradlew clean
           ./gradlew assembleRelease
 
+      # ==========================================
+      # 14. CEK APK
+      # ==========================================
+      - name: Check APK
+        run: |
+          if [ ! -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            echo "ERROR: APK release tidak ditemukan."
+            exit 1
+          fi
+
+          echo "APK release berhasil dibuat."
+
+      # ==========================================
+      # 15. RENAME APK
+      # ==========================================
       - name: Rename APK
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk \
              BalapCeria-release.apk
 
+      # ==========================================
+      # 16. UPLOAD APK
+      # ==========================================
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
