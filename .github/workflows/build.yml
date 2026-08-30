@@ -17,68 +17,27 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
 
       - name: Setup Java JDK
         uses: actions/setup-java@v4
         with:
-          distribution: zulu
+          distribution: 'zulu'
           java-version: '17'
 
       - name: Prepare Web Assets Folder
         run: |
-          rm -rf www
           mkdir -p www
+          find . -maxdepth 1 -type f ! -name 'package*.json' -exec cp {} www/ \;
+          if [ -d "assets" ]; then cp -r assets www/; fi
 
-          # Salin file web utama dari root repository ke www
-          find . -maxdepth 1 -type f \
-            ! -name 'package.json' \
-            ! -name 'package-lock.json' \
-            ! -name 'capacitor.config.json' \
-            ! -name 'capacitor.config.js' \
-            ! -name 'capacitor.config.ts' \
-            -exec cp {} www/ \;
-
-          # Salin folder assets bila ada
-          if [ -d "assets" ]; then
-            cp -r assets www/
-          fi
-
-          echo "Isi www:"
-          find www -maxdepth 2 -type f | sort
-
-      - name: Create Clean Capacitor Config
+      - name: Create Capacitor Config
         run: |
-          rm -f capacitor.config.json capacitor.config.js capacitor.config.ts
-          cat > capacitor.config.json <<'EOF'
-          {
-            "appId": "com.balapceria.game",
-            "appName": "Balap Ceria",
-            "webDir": "www"
-          }
-          EOF
+          echo '{"appId":"com.balapceria.game","appName":"Balap Ceria","webDir":"www","server":{"androidScheme":"https"}}' > capacitor.config.json
 
-          echo "Capacitor config:"
-          cat capacitor.config.json
-
-      - name: Install Capacitor
+      - name: Install & Sync Capacitor Android
         run: |
-          npm install
-          npm install @capacitor/core@5.7.0 @capacitor/cli@5.7.0 @capacitor/android@5.7.0
-
-      - name: Validate Capacitor Config
-        run: |
-          test -d www
-          test -f www/index.html
-          npx cap config
-
-      - name: Create Android Project
-        run: |
-          rm -rf android
+          npm install @capacitor/core@5 @capacitor/cli@5 @capacitor/android@5
           npx cap add android
-
-      - name: Sync Capacitor Android
-        run: |
           npx cap sync android
 
       - name: Build APK with Gradle
